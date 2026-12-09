@@ -1,0 +1,30 @@
+name: CD 03 - Health Check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  healthcheck:
+    runs-on: self-hosted
+
+    steps:
+      - name: Check Docker
+        run: docker version
+
+      - name: Check Containers
+        run: docker ps
+
+      - name: HTTP Health Check
+        run: |
+          curl -f --retry 5 --retry-delay 2 \
+            http://10.10.10.40:8102
+
+      - name: Health Check Result
+        run: echo "Health Check Successful!"
+
+      - name: Print Logs on Failure
+        if: failure()
+        run: docker logs cd-web
