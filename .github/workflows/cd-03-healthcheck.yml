@@ -1,4 +1,4 @@
-name: CD 03 - Health Check
+name: CD 03 - Container Health Check
 
 on:
   workflow_dispatch:
@@ -7,24 +7,58 @@ permissions:
   contents: read
 
 jobs:
-  healthcheck:
+  deploy:
     runs-on: self-hosted
 
     steps:
-      - name: Check Docker
-        run: docker version
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
-      - name: Check Containers
-        run: docker ps
+      - name: Build Image
+        run: docker build -t cd-health:v1 ./cd-lab
 
-      - name: HTTP Health Check
+      - name: Remove Old Container
         run: |
-          curl -f --retry 5 --retry-delay 2 \
-            http://10.10.10.40:8102
+          if docker container inspect cd-health >/dev/null 2>&1
+          then
+            docker rm -f cd-health
+          fi
 
-      - name: Health Check Result
-        run: echo "Health Check Successful!"
+      - name: Deploy with Health Check
+        run: |
+          docker run -d \
+            --name cd-health \
+            --restart unless-stopped \
+            --health-cmd="wget -q -O /dev/null http://127.0.0.1/" \
+            --health-interval=5s \
+            --health-timeout=3s \
+            --health-retries=3 \
+            -p 10.10.10.40:8103:80 \
+            cd-health:v1
+
+      - name: Wait for Healthy Status
+        run: |
+          for i in {1..30}
+          do
+            STATUS=$(docker inspect --format='{{.State.Health.Status}}' cd-health)
+            echo "$STATUS"
+            if [ "$STATUS" = "healthy" ]; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+
+      - name: Verify External HTTP
+        run: curl -f http://10.10.10.40:8103
+
+      - name: Health Information
+        run: |
+          docker inspect --format='{{json .State.Health}}' cd-health
+          docker ps --filter name=cd-health
 
       - name: Print Logs on Failure
         if: failure()
-        run: docker logs cd-web
+        run: docker logs cd-health || true
