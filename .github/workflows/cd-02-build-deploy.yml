@@ -1,0 +1,43 @@
+name: CD 02 - Build and Deploy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Check Docker
+        run: docker version
+
+      - name: Build Docker Image
+        run: docker build -t cd-web:v1 ./cd-lab
+
+      - name: Remove Old Container
+        run: |
+          if docker container inspect cd-web >/dev/null 2>&1
+          then
+            docker rm -f cd-web
+          fi
+
+      - name: Deploy Container
+        run: |
+          docker run -d \
+            --name cd-web \
+            --restart unless-stopped \
+            -p 10.10.10.40:8102:80 \
+            cd-web:v1
+
+      - name: Check Container
+        run: |
+          docker images cd-web
+          docker ps --filter name=cd-web
